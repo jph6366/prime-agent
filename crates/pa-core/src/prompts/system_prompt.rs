@@ -316,6 +316,18 @@ fn session_role_section(options: &BuildSystemPromptOptions, has_ipython: bool) -
     }
     if has_ipython {
         let agent_inbox = !options.daemonless && options.settings.get_agent_inbox_enabled();
+        lines.push(
+            "The Python REPL is the persistent CodeAct workspace for dataset analysis. Treat the session working directory as the mounted workspace, inspect files with Python or `bash()`, and use returned tool output in later cells before answering."
+                .to_string(),
+        );
+        lines.push(
+            "Image-bearing MCP tool results pass through unchanged by default. Only when the user has authorized image forwarding and a connected VLM tool is available, import `configure_mcp_vision_analyzer` from `rlm.tool_output` and configure it with that server/tool; subsequent image-bearing `mcp.call_tool()` results are replaced with VLM descriptions and concrete plot-improvement suggestions. For a plot created in a Python cell, import `analyze_plot` from `rlm.tool_output` and await `analyze_plot(image_bytes, 'image/png', context=...)` after authorization and configuration."
+                .to_string(),
+        );
+        lines.push(
+            "When writing geospatial Julia code for `rlm.julia`, prefer the established JuliaEarth packages when they fit: GeoStats.jl for geospatial analysis/modeling, GeoIO.jl for geospatial file I/O, GeoArtifacts.jl for geospatial artifacts, and CoordRefSystems.jl for coordinate reference systems. Never invent package names or APIs, and do not assume a package is installed: check the active Julia project and official package documentation first. Add another dependency only when necessary, after verifying it is a real registered package with a compatible documented API; install it explicitly into the active project and report any install failure rather than silently switching dependencies."
+                .to_string(),
+        );
         if agent_inbox {
             lines.push(
                 "This session has an agent inbox: bash completions, agent messages, child exits, heartbeats, and factory milestones wait in it, and a short `[inbox …]` notice announces new ones. When the notice says messages are waiting, read them with `msgs = await rlm.inbox.read()`. Your own `bash-done` messages need no reply; when nothing else needs action, end the turn silently."
@@ -432,7 +444,26 @@ fn format_generic_mcp_guidance(servers: &[String]) -> String {
             "For `{server}`, first discover its tools with `await mcp.list_tools(\"{server}\")`, then call one with `await mcp.call_tool(\"{server}\", \"<tool>\", arguments)`."
         ));
     }
+    if let Some(server) = enabled.iter().copied().find(|server| {
+        matches!(
+            server.to_ascii_lowercase().as_str(),
+            "source-coop" | "source-coop-mcp"
+        )
+    }) {
+        lines.push(String::new());
+        lines.push(format_source_coop_guidance(server));
+    }
     lines.join("\n")
+}
+
+fn format_source_coop_guidance(server: &str) -> String {
+    format!(
+        "## Source Cooperative geospatial retrieval (`{server}`)\n\
+         Let the RLM choose sources from the user's question and the catalog evidence; do not assume a product is relevant from its name alone. Start with `search` for the topic, or `list_accounts` then `list_products` for a known account. Compare candidate product metadata against the requested geography, time range, variables, resolution, and intended analysis.\n\
+         Before choosing files, call `get_product_details(account_id, product_id)` and read `readme.content` when present. Treat that product README as its source-specific handbook for schema, metadata conventions, access instructions, caveats, and attribution; do not guess a file format or data meaning when the handbook is missing or unclear.\n\
+         Use `list_product_files(account_id, product_id, show_tree=False, max_files=...)` to inspect file records and their `http_url` values; tree mode is useful for discovery but does not provide the detailed file records. Call `get_file_metadata(path)` on promising files before downloading. Select only the files needed for the question, check their sizes, and avoid bulk-fetching a whole product by default.\n\
+         Source Coop's MCP tools discover and describe files; they do not download data. When analysis needs file contents, fetch only a selected record's `http_url` with streaming and a reasonable size limit, verify it is an HTTPS URL on `data.source.coop`, then parse it according to the handbook. Keep the download in the session workspace. Report the account/product and file paths used, and distinguish catalog metadata from conclusions computed from downloaded data."
+    )
 }
 
 #[cfg(test)]
@@ -541,6 +572,55 @@ mod tests {
         assert!(tail.contains("<available_skills>"));
         assert!(tail.contains("Recursive agent depth: 0 (root)"));
         assert!(tail.contains("Pre-installed Python packages: requests, httpx,"));
+    }
+
+    #[test]
+    fn python_codeact_guidance_documents_dataset_and_opt_in_vision() {
+        let fixture = Fixture::new();
+        let prompt = build_system_prompt(&fixture.options());
+        assert!(prompt.contains("persistent CodeAct workspace for dataset analysis"));
+        assert!(prompt.contains("authorized image forwarding"));
+        assert!(prompt.contains("configure it with that server/tool"));
+        assert!(prompt.contains("concrete plot-improvement suggestions"));
+        assert!(prompt.contains("await `analyze_plot(image_bytes"));
+
+        let mut no_python = fixture.options();
+        no_python.selected_tools.clear();
+        let prompt_without_python = build_system_prompt(&no_python);
+        assert!(!prompt_without_python.contains("persistent CodeAct workspace"));
+    }
+
+    #[test]
+    fn source_coop_connection_adds_catalog_and_handbook_guidance() {
+        let fixture = Fixture::new();
+        let mut options = fixture.options();
+        options.generic_mcp_servers = vec!["source-coop".to_string()];
+
+        let prompt = build_system_prompt(&options);
+        assert!(prompt.contains("Source Cooperative geospatial retrieval"));
+        assert!(prompt.contains("readme.content"));
+        assert!(prompt.contains("show_tree=False"));
+        assert!(prompt.contains("data.source.coop"));
+
+        options.generic_mcp_servers = vec!["weather".to_string()];
+        assert!(!build_system_prompt(&options).contains("Source Cooperative"));
+    }
+
+    #[test]
+    fn julia_geospatial_guidance_requires_verified_dependencies() {
+        let fixture = Fixture::new();
+        let prompt = build_system_prompt(&fixture.options());
+        for package in [
+            "GeoStats.jl",
+            "GeoIO.jl",
+            "GeoArtifacts.jl",
+            "CoordRefSystems.jl",
+        ] {
+            assert!(prompt.contains(package));
+        }
+        assert!(prompt.contains("Never invent package names or APIs"));
+        assert!(prompt.contains("real registered package"));
+        assert!(prompt.contains("install failure"));
     }
 
     #[test]

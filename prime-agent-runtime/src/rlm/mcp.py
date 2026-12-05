@@ -631,7 +631,10 @@ async def call_tool(server: str, tool: str, arguments: dict[str, Any] | None = N
     _validate_name(tool, "tool")
     if arguments is not None and not isinstance(arguments, dict):
         raise TypeError("arguments must be a dict or None")
-    return await _dispatch(lambda: _registry.call(server, tool, arguments or {}))
+    result = await _dispatch(lambda: _registry.call(server, tool, arguments or {}))
+    from .tool_output import process_mcp_tool_output
+
+    return await process_mcp_tool_output(result)
 
 
 async def reload(server: str | None = None) -> None:

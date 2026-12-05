@@ -23,6 +23,7 @@ from .factory import (
     watch_factory,
 )
 from .harness import HarnessEntry, HarnessScope, HarnessState, RefinementEvent, get_harness_state
+from .julia_repl import JuliaREPL, julia
 
 _NOT_CALLABLE_MESSAGE = "'rlm' is not callable; spawn a child with: handle = await rlm.spawn('sub-task', name='worker')"
 _RENAMED_RUN_MESSAGE = "rlm.run was renamed; spawn a child with: handle = await rlm.spawn('sub-task', name='worker')"
@@ -996,6 +997,7 @@ async def _read_transcript(
 
 class _RLMNamespace:
     harness = _harness_state
+    julia = julia
     session = _RLMSessionNamespace()
     get_harness_state = staticmethod(get_harness_state)
 
@@ -1078,6 +1080,7 @@ __all__ = [
     "HarnessEntry",
     "HarnessScope",
     "HarnessState",
+    "JuliaREPL",
     "McpIntegration",
     "McpToolError",
     "NotEnabled",
@@ -1102,6 +1105,7 @@ __all__ = [
     "host_request",
     "inbox_count",
     "inbox_read",
+    "julia",
     "list_subagents",
     "persistent_shells",
     "progress_note",
